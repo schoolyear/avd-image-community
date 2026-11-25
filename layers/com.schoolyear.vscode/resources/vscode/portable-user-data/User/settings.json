@@ -1,0 +1,7 @@
+{
+  "workbench.startupEditor": "none",
+  "extensions.ignoreRecommendations": true,
+  "security.workspace.trust.enabled": false,
+  "workbench.colorTheme": "Default Light Modern",
+  "workbench.welcomePage.walkthroughs.openOnInstall": false
+}

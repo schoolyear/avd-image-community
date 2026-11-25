@@ -1,0 +1,32 @@
+{
+  version: "v2.2",
+  name: "com.schoolyear.vscode",
+  description: "Installs Visual Studio Code (portable mode) with a baseline exam-friendly configuration.",
+  author: {
+    name: "Schoolyear",
+    email: "avd@schoolyear.com"
+  },
+  platform_version: "2",
+  network: {
+    // HTTP(s) hosts that are whitelisted in the proxy
+    // note that the application must be configured to use the proxy or support Windows IE proxy settings
+    //
+    // list of whitelisted hostname:port combinations. Supports * wildcards
+    http_proxy_whitelist: [
+      // Schoolyear exams API, all environments
+      "api.schoolyear.app:443",
+      "dev.api.schoolyear.app:443",
+      "testing.api.schoolyear.app:443",
+      "beta.api.schoolyear.app:443",
+    ],
+  },
+  build_parameters: {
+    vsCodeVersion: {
+      // "latest" resolves at image build time, so two builds can get different versions.
+      // Pick a pinned version for reproducible images.
+      description: "Select the Visual Studio Code version to install (\"latest\" resolves at build time)",
+      enum: ["latest", "1.148.0", "1.114.0"],
+      default: "latest"
+    }
+  }
+}
