@@ -70,12 +70,19 @@ if (!(Test-Path -LiteralPath $vsCodeUserSettingsPath)) {
     throw "VS Code user settings folder was not found at $vsCodeUserSettingsPath"
 }
 
+# The backend sends a base URL like https://api.schoolyear.app/v2/ai and serves <base>/chat/completions.
+# Give VS Code the full endpoint URL. Otherwise VS Code inserts /v1 and the request hits <base>/v1/chat/completions.
+$chatCompletionsUrl = $aiBaseUrl.TrimEnd('/')
+if (-not $chatCompletionsUrl.EndsWith("/chat/completions")) {
+    $chatCompletionsUrl = "$chatCompletionsUrl/chat/completions"
+}
+
 $modelEntries = @(
     foreach ($model in $models) {
         [ordered]@{
             id              = $model.id
             name            = $model.name
-            url             = $aiBaseUrl
+            url             = $chatCompletionsUrl
             toolCalling     = $model.toolCalling
             vision          = $model.vision
             maxInputTokens  = $model.maxInputTokens
@@ -102,4 +109,4 @@ $json = ConvertTo-Json -InputObject @($provider) -Depth 10
 # Write UTF-8 without BOM, VS Code's JSON reader does not expect a BOM.
 [System.IO.File]::WriteAllText($chatLanguageModelsPath, $json, (New-Object System.Text.UTF8Encoding $false))
 
-Write-Host "${scriptLogPrefix}: Wrote chat model config with $($models.Count) model(s) for $aiBaseUrl to $chatLanguageModelsPath"
+Write-Host "${scriptLogPrefix}: Wrote chat model config with $($models.Count) model(s) for $chatCompletionsUrl to $chatLanguageModelsPath"
