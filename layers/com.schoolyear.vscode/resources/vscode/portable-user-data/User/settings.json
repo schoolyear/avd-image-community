@@ -3,5 +3,13 @@
   "extensions.ignoreRecommendations": true,
   "security.workspace.trust.enabled": false,
   "workbench.colorTheme": "Default Light Modern",
-  "workbench.welcomePage.walkthroughs.openOnInstall": false
+  "workbench.welcomePage.walkthroughs.openOnInstall": false,
+
+  "update.mode": "none",
+
+  "chat.temporaryDefaultToLocalHarness": true,
+  "chat.defaultToCopilotHarness": false,
+  "chat.editor.preferCopilotHarness": false,
+  "chat.editor.localAgent.enabled": true,
+  "chat.agentHost.byokModels.enabled": true
 }
