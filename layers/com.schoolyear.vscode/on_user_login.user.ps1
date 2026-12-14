@@ -43,25 +43,29 @@ $chatLanguageModelsPath = Join-Path $vsCodeUserSettingsPath "chatLanguageModels.
 $aiBaseUrl = [Environment]::GetEnvironmentVariable("SY_AI_BASE_URL")
 $aiToken = [Environment]::GetEnvironmentVariable("SY_AI_TOKEN")
 
-# Models offered by the AI endpoint. The id is sent to the endpoint as the model name.
-# Keep this in sync with what the backend serves.
-$models = @(
-    @{
-        id              = "accounts/fireworks/models/glm-5p3-flash"
-        name            = "Schoolyear AI"
-        toolCalling     = $true
-        vision          = $false
-        maxInputTokens  = 64000
-        maxOutputTokens = 4000
-    }
-)
+# The /models endpoint only returns model ids, so these capabilities apply to every model.
+$modelDefaults = @{
+    toolCalling     = $true
+    vision          = $false
+    maxInputTokens  = 64000
+    maxOutputTokens = 4000
+}
+# The student waits for this script, so keep the worst case short:
+# 4 attempts of at most 5 seconds, with 1, 2 and 4 seconds back-off in between, is about 27 seconds.
+$modelsRequestTimeoutSeconds = 5
+$modelsRequestMaxAttempts = 4
+$modelsRequestInitialBackoffSeconds = 1
 
-if ([string]::IsNullOrWhiteSpace($aiToken) -or [string]::IsNullOrWhiteSpace($aiBaseUrl)) {
+function Remove-ChatModelConfig {
     # Remove a config left over from an earlier session, so no stale token stays on disk.
     if (Test-Path -LiteralPath $chatLanguageModelsPath) {
         Remove-Item -LiteralPath $chatLanguageModelsPath -Force
         Write-Host "${scriptLogPrefix}: Removed existing chat model config at $chatLanguageModelsPath"
     }
+}
+
+if ([string]::IsNullOrWhiteSpace($aiToken) -or [string]::IsNullOrWhiteSpace($aiBaseUrl)) {
+    Remove-ChatModelConfig
     Write-Host "${scriptLogPrefix}: SY_AI_TOKEN or SY_AI_BASE_URL not set, skipping AI chat setup"
     return
 }
@@ -70,23 +74,80 @@ if (!(Test-Path -LiteralPath $vsCodeUserSettingsPath)) {
     throw "VS Code user settings folder was not found at $vsCodeUserSettingsPath"
 }
 
-# The backend sends a base URL like https://api.schoolyear.app/v2/ai and serves <base>/chat/completions.
-# Give VS Code the full endpoint URL. Otherwise VS Code inserts /v1 and the request hits <base>/v1/chat/completions.
-$chatCompletionsUrl = $aiBaseUrl.TrimEnd('/')
-if (-not $chatCompletionsUrl.EndsWith("/chat/completions")) {
-    $chatCompletionsUrl = "$chatCompletionsUrl/chat/completions"
+# The backend sends a base URL like https://api.schoolyear.app/v2/ai and serves <base>/chat/completions
+# and <base>/models. Give VS Code the full endpoint URL. Otherwise VS Code inserts /v1 and the request
+# hits <base>/v1/chat/completions.
+$aiBaseUrl = $aiBaseUrl.TrimEnd('/')
+if ($aiBaseUrl.EndsWith("/chat/completions")) {
+    $aiBaseUrl = $aiBaseUrl.Substring(0, $aiBaseUrl.Length - "/chat/completions".Length)
+}
+$chatCompletionsUrl = "$aiBaseUrl/chat/completions"
+$modelsUrl = "$aiBaseUrl/models"
+
+function Get-HttpStatusCode {
+    param ($ErrorRecord)
+    # Windows PowerShell 5.1 throws a WebException, PowerShell 7 an HttpResponseException.
+    # Both carry the response, if there was one, with a StatusCode.
+    $response = $ErrorRecord.Exception.PSObject.Properties['Response']
+    if ($null -ne $response -and $null -ne $response.Value) {
+        return [int]$response.Value.StatusCode
+    }
+    return $null
+}
+
+# Invoke-RestMethod has no exponential back-off (PowerShell 7 retries at a fixed interval, 5.1 not at all).
+function Invoke-RestMethodWithRetry {
+    param (
+        [Parameter(Mandatory = $true)] [string]$Uri,
+        [Parameter(Mandatory = $true)] [hashtable]$Headers
+    )
+
+    $backoffSeconds = $modelsRequestInitialBackoffSeconds
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            return Invoke-RestMethod -Uri $Uri -Method Get -Headers $Headers -TimeoutSec $modelsRequestTimeoutSeconds -UseBasicParsing
+        } catch {
+            $statusCode = Get-HttpStatusCode $_
+            # A 4xx other than 429 (e.g. an invalid token, or AI not enabled for the exam) won't change by retrying.
+            $retryable = $null -eq $statusCode -or $statusCode -ge 500 -or $statusCode -eq 429
+            if (-not $retryable -or $attempt -ge $modelsRequestMaxAttempts) {
+                throw "Request to $Uri failed after $attempt attempt(s): $($_.Exception.Message)"
+            }
+            Write-Warning "${scriptLogPrefix}: Request to $Uri failed (attempt $attempt/$modelsRequestMaxAttempts): $($_.Exception.Message) Retrying in $backoffSeconds second(s)"
+            Start-Sleep -Seconds $backoffSeconds
+            $backoffSeconds *= 2
+        }
+    }
+}
+
+# Ask the backend which models this exam allows. The list is configured per exam, so it can't be hardcoded.
+# AI is enabled for this exam (the VDI browser passed a token), so a failure here is an error.
+try {
+    $modelsResponse = Invoke-RestMethodWithRetry -Uri $modelsUrl -Headers @{ Authorization = "Bearer $aiToken" }
+} catch {
+    Remove-ChatModelConfig
+    throw
+}
+
+# An empty list is valid: the backend sends it when the exam allows no models.
+# The provider is still configured then, just without models.
+$modelIds = @($modelsResponse.data | ForEach-Object { $_.id } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($modelIds.Count -eq 0) {
+    Write-Warning "${scriptLogPrefix}: $modelsUrl returned no models, configuring the provider without models"
 }
 
 $modelEntries = @(
-    foreach ($model in $models) {
+    foreach ($modelId in $modelIds) {
         [ordered]@{
-            id              = $model.id
-            name            = $model.name
+            # The id is sent to the endpoint as the model name.
+            id              = $modelId
+            # Show the last path segment, e.g. "glm-5p3-flash" for "accounts/fireworks/models/glm-5p3-flash".
+            name            = ($modelId -split '/')[-1]
             url             = $chatCompletionsUrl
-            toolCalling     = $model.toolCalling
-            vision          = $model.vision
-            maxInputTokens  = $model.maxInputTokens
-            maxOutputTokens = $model.maxOutputTokens
+            toolCalling     = $modelDefaults.toolCalling
+            vision          = $modelDefaults.vision
+            maxInputTokens  = $modelDefaults.maxInputTokens
+            maxOutputTokens = $modelDefaults.maxOutputTokens
             requestHeaders  = [ordered]@{
                 Authorization = "Bearer $aiToken"
             }
@@ -109,4 +170,4 @@ $json = ConvertTo-Json -InputObject @($provider) -Depth 10
 # Write UTF-8 without BOM, VS Code's JSON reader does not expect a BOM.
 [System.IO.File]::WriteAllText($chatLanguageModelsPath, $json, (New-Object System.Text.UTF8Encoding $false))
 
-Write-Host "${scriptLogPrefix}: Wrote chat model config with $($models.Count) model(s) for $chatCompletionsUrl to $chatLanguageModelsPath"
+Write-Host "${scriptLogPrefix}: Wrote chat model config with $($modelIds.Count) model(s) ($($modelIds -join ', ')) for $chatCompletionsUrl to $chatLanguageModelsPath"
