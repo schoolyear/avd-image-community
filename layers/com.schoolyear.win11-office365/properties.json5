@@ -78,7 +78,7 @@
     }
   },
   backup_config_patterns: [
-    // Adds Office AutoRecover files
+    // Adds Office AutoRecover file locations
     "AppData/Roaming/Microsoft/Word/**",
     "AppData/Roaming/Microsoft/Excel/**",
     "AppData/Roaming/Microsoft/PowerPoint/**",
