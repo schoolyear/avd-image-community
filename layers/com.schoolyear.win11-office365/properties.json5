@@ -76,5 +76,11 @@
       description: "Remove the 'Your Privacy Matters' Office first-run pop-up?",
       enum: ["yes", "no"]
     }
-  }
+  },
+  backup_config_patterns: [
+    // Adds Office AutoRecover file locations
+    "AppData/Roaming/Microsoft/Word/*",
+    "AppData/Roaming/Microsoft/Excel/*",
+    "AppData/Roaming/Microsoft/PowerPoint/*",
+  ],
 }
