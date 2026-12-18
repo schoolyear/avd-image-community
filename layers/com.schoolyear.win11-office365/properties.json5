@@ -26,6 +26,13 @@
       "licensing.m365.svc.cloud.microsoft:443"
     ],
   },
+
+  backup_config_patterns: [
+    // Adds Office AutoRecover files
+    "AppData/Roaming/Microsoft/Word/**",
+    "AppData/Roaming/Microsoft/Excel/**",
+    "AppData/Roaming/Microsoft/PowerPoint/**",
+  ],
   build_parameters: {
     officeAppsLanguage: {
       description: "Set the Microsoft 365 apps language",
